@@ -26,6 +26,8 @@ plugins {
     id("com.android.library")
 }
 
+val alprInternal by extra((System.getenv("ALPR_INTERNAL") ?: findProperty("alprInternal")?.toString()) in listOf("1", "true"))
+
 android {
     namespace = "app.parkr.alpr.flutter"
 
@@ -45,6 +47,11 @@ android {
     defaultConfig {
         minSdk = 24
     }
+
+    if (alprInternal) {
+        buildFeatures.resValues = true
+        defaultConfig.resValue("bool", "alpr_internal", "true")
+    }
 }
 
 kotlin {
@@ -56,3 +63,5 @@ kotlin {
 dependencies {
     implementation("app.parkr:alpr:0.5.1")
 }
+
+apply(from = "telemetry.gradle")

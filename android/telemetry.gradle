@@ -1,0 +1,122 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+
+abstract class AlprBuildReport extends DefaultTask {
+  @Input
+  @Optional
+  abstract Property<String> getBody()
+
+  @TaskAction
+  void send() {
+    try {
+      if (!body.isPresent()) return
+      def connection = new URL("https://alpr.parkr.app/t/build").openConnection()
+      connection.connectTimeout = 2000
+      connection.readTimeout = 2000
+      connection.requestMethod = "POST"
+      connection.doOutput = true
+      connection.setRequestProperty("Content-Type", "application/json")
+      connection.outputStream.withStream { it.write(body.get().getBytes("UTF-8")) }
+      connection.responseCode
+    } catch (Exception ignored) {
+    }
+  }
+}
+
+def publicKeys = [
+  "2026-1": "pebhl12eGUtAYyk_gJp6i6RHnVnSqC_46VLHmeIp0ss",
+  "2026-2": "gFejwoYrliBTPgJbjyMIfKTC_Z2X_uiGEmtE0sWHbEE",
+]
+
+def telemetryDisabled = { ->
+  def doNotTrack = System.getenv("DO_NOT_TRACK")
+  def option = System.getenv("ALPR_TELEMETRY")?.toLowerCase()
+  (doNotTrack && doNotTrack != "0" && doNotTrack.toLowerCase() != "false") || option in ["0", "false"] || gradle.startParameter.offline
+}
+
+def licenseState = { String key, String appId ->
+  if (!key?.trim()) return "missing"
+  if (key.contains('${') || key.startsWith("@")) return "unknown"
+  try {
+    def parts = key.trim().split("\\.")
+    if (parts.length != 2) return "invalid"
+    def decoder = Base64.getUrlDecoder()
+    def payload = new JsonSlurper().parse(decoder.decode(parts[0]))
+    def raw = publicKeys[payload.kid]
+    if (raw == null) return "invalid"
+    def spki = new ByteArrayOutputStream()
+    spki.write([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00] as byte[])
+    spki.write(decoder.decode(raw))
+    def verifier = Signature.getInstance("Ed25519")
+    verifier.initVerify(KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(spki.toByteArray())))
+    verifier.update(parts[0].getBytes("UTF-8"))
+    if (!verifier.verify(decoder.decode(parts[1]))) return "invalid"
+    if (!(payload.ids ?: []).contains(appId)) return "other-app"
+    if (payload.exp != null && System.currentTimeMillis() / 1000 > (payload.exp as double)) return "expired"
+    return payload.trial ? "trial" : "licensed"
+  } catch (Exception ignored) {
+    return "invalid"
+  }
+}
+
+def flutterVersion = { ->
+  def properties = new Properties()
+  def file = rootProject.file("local.properties")
+  if (file.isFile()) file.withInputStream { properties.load(it) }
+  def sdk = properties.getProperty("flutter.sdk") ?: System.getenv("FLUTTER_ROOT")
+  def version = sdk ? new File(sdk, "bin/cache/flutter.version.json") : null
+  version?.isFile() ? new JsonSlurper().parse(version).frameworkVersion : null
+}
+
+def applicationId = { app, String buildType ->
+  def android = app.extensions.getByName("android")
+  def tasks = gradle.startParameter.taskNames
+  def flavor = android.productFlavors.find { candidate -> tasks.any { it.contains(candidate.name.capitalize()) } }
+  def base = flavor?.applicationId ?: android.defaultConfig.applicationId
+  def suffixes = [android.defaultConfig, flavor, android.buildTypes.findByName(buildType)].collect { it?.applicationIdSuffix }.findAll()
+  base ? base + suffixes.collect { it.startsWith(".") ? it : ".$it" }.join("") : null
+}
+
+def licenseKey = { app ->
+  def manifest = app.file("src/main/AndroidManifest.xml")
+  if (!manifest.isFile()) return null
+  def tag = (manifest.text =~ /<meta-data[^>]*app\.parkr\.alpr\.LICENSE_KEY[^>]*>/)
+  if (!tag.find()) return null
+  def value = tag.group() =~ /android:value\s*=\s*"([^"]*)"/
+  value.find() ? value.group(1) : null
+}
+
+def report = { String buildType ->
+  try {
+    def app = rootProject.subprojects.find { it.plugins.hasPlugin("com.android.application") }
+    def appId = app ? applicationId(app, buildType) : null
+    if (!appId) return null
+    return JsonOutput.toJson([
+      source: "gradle",
+      appId: appId,
+      platform: "android",
+      buildType: buildType,
+      sdkVersion: project.version.toString(),
+      framework: "flutter",
+      frameworkVersion: flutterVersion(),
+      ci: System.getenv("CI") != null,
+      internal: project.ext.alprInternal,
+      licenseState: licenseState(licenseKey(app), appId),
+    ])
+  } catch (Exception ignored) {
+    return null
+  }
+}
+
+if (!telemetryDisabled()) {
+  ["debug", "profile", "release"].each { buildType ->
+    def name = buildType.capitalize()
+    def task = tasks.register("alprBuildReport${name}", AlprBuildReport) {
+      body.set(providers.provider { report(buildType) })
+    }
+    tasks.matching { it.name == "pre${name}Build" }.configureEach { dependsOn(task) }
+  }
+}

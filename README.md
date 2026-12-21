@@ -96,7 +96,10 @@ Get a key at [alpr.parkr.app](https://alpr.parkr.app/?utm_source=readme-flutter)
 
 ## Telemetry
 
-At most once a day per device, the SDK sends a small anonymous report to `alpr.parkr.app`: app id and version, platform, OS and SDK versions, build type, license state and the names of disabled PRO features. It never contains device or user identifiers, images or plate data. It is on by default without a license and off by default with one. Turn it off with `Alpr.setTelemetryEnabled(false)`.
+The SDK sends small anonymous reports to `alpr.parkr.app`. They never contain device or user identifiers, images or plate data.
+
+- **Build time:** when the app is built (Gradle, CocoaPods), it sends the app id, platform, build type, versions, whether the build runs on CI and the license state. Set `DO_NOT_TRACK=1` or `ALPR_TELEMETRY=0` in the build environment to turn it off.
+- **Runtime:** at most once a day per device, the app sends its app id and version, platform, OS and SDK versions, build type, license state and the names of PRO features disabled or used without a license. It is on by default without a license and off by default with one. Turn it off with `Alpr.setTelemetryEnabled(false)`.
 
 ## API
 
