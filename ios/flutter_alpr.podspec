@@ -48,7 +48,7 @@ end
 
 Pod::Spec.new do |s|
   s.name             = "flutter_alpr"
-  s.version          = "0.5.1"
+  s.version          = "0.5.2"
   s.summary          = "On-device license plate recognition (ALPR/ANPR) for Flutter."
   s.homepage         = "https://alpr.parkr.app"
   s.license          = { :type => "MIT", :file => "../LICENSE" }
