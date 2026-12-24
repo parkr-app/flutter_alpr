@@ -1,5 +1,5 @@
 group = "app.parkr.alpr.flutter"
-version = "0.5.2"
+version = "0.5.3"
 
 buildscript {
     val kotlinVersion = "2.4.0"
@@ -61,7 +61,7 @@ kotlin {
 }
 
 dependencies {
-    implementation("app.parkr:alpr:0.5.2")
+    implementation("app.parkr:alpr:0.5.3")
 }
 
 apply(from = "telemetry.gradle")

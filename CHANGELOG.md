@@ -1,3 +1,7 @@
+## 0.5.3
+
+- Built on AlprKit 0.5.3.
+
 ## 0.5.2
 
 - Builds now send an anonymous build report to alpr.parkr.app: on every Android build and, with CocoaPods, on `pod install`. It never fails a build. Set `ALPR_TELEMETRY=0` or `DO_NOT_TRACK=1` to turn it off. See Telemetry in the README for what it contains.
